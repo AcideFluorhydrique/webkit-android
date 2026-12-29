@@ -1,0 +1,568 @@
+diff --git a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserFragment.kt b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserFragment.kt
+index 0268d1c..db10956 100644
+--- a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserFragment.kt
++++ b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserFragment.kt
+@@ -20,11 +20,14 @@
+ package org.wpewebkit.tools.minibrowser
+ 
+ import android.content.Context
++import android.graphics.Typeface
+ import android.os.Bundle
+ import android.util.Log
+ import android.view.*
+ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputMethodManager
++import android.widget.BaseAdapter
++import android.widget.TextView
+ import androidx.appcompat.app.AlertDialog
+ import androidx.core.view.WindowInsetsCompat
+ import androidx.core.view.WindowInsetsControllerCompat
+@@ -35,6 +38,7 @@ import androidx.navigation.fragment.findNavController
+ import org.wpewebkit.tools.minibrowser.R
+ import org.wpewebkit.tools.minibrowser.databinding.FragmentBrowserBinding
+ import org.wpewebkit.tools.minibrowser.requestApplyStandardInsets
++import org.wpewebkit.wpeview.WPEDownload
+ import org.wpewebkit.wpeview.WebChromeClient
+ import org.wpewebkit.wpeview.WebView
+ import org.wpewebkit.wpeview.WebViewClient
+@@ -56,10 +60,6 @@ class BrowserFragment : Fragment(R.layout.fragment_browser) {
+     private val browserViewModel by activityViewModels<BrowserViewModel>()
+ 
+     private var unresponsiveDialog: AlertDialog? = null
+-    // Whether the view shows the error page, from the moment it is asked to load it until another load starts, and the
+-    // address of the error page while the start of its own load is still to come.
+-    private var showingErrorPage = false
+-    private var errorPageStartPending: String? = null
+     private val showUnresponsiveDialogTask = Runnable { showUnresponsiveDialog() }
+ 
+     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
+@@ -81,10 +81,14 @@ class BrowserFragment : Fragment(R.layout.fragment_browser) {
+                 R.id.action_reload -> {
+                     selectedTab().webview.reload()
+                 }
++                R.id.action_stop -> {
++                    selectedTab().webview.stopLoading()
++                }
+                 else -> {}
+             }
+             true
+         }
++        binding.toolbar.menu.findItem(R.id.action_tab).actionView?.setOnClickListener { showTabs() }
+ 
+         binding.toolbarEditText.setOnEditorActionListener { _, actionId, _ ->
+             if (actionId == EditorInfo.IME_ACTION_DONE) {
+@@ -116,27 +120,153 @@ class BrowserFragment : Fragment(R.layout.fragment_browser) {
+         val currentState = browserViewModel.browserState.value
+         currentState.selectedTabId?.let { selectedTabId ->
+             val tab = browserViewModel.findTab(selectedTabId)
+-            binding.tabContainerView.addView(tab.webview)
+-            binding.toolbarEditText.setText(tab.webview.url)
++            // Their clients belong to the fragment that was there before, if this is a new one.
++            currentState.tabs.forEach(::setClients)
++            showTab(tab)
+         } ?: run {
+-            val app = requireContext().applicationContext as MiniBrowserApplication
+             val initialUrl = requireActivity().intent?.addressToOpen()?.let(::normalizeAddress) ?: INITIAL_URL
+-            val tab = Tab.newTab(requireContext(), app.browserContext, initialUrl)
+-            browserViewModel.addTab(tab)
+-            binding.tabContainerView.addView(tab.webview)
+-            binding.toolbarEditText.setText(tab.webview.url)
++            openTab(initialUrl)
+         }
+ 
+-        val selectedTab = selectedTab()
+-        selectedTab.webview.setWebChromeClient(object : WebChromeClient() {
+-            override fun onProgressChanged(view: WebView, progress: Int) {
+-                binding.pageProgress.progress = progress
+-                // Not over a fullscreen page, which has no toolbar.
+-                if (progress in 1..99 && binding.toolbar.isVisible) {
+-                    binding.pageProgress.visibility = View.VISIBLE
+-                } else {
+-                    binding.pageProgress.visibility = View.GONE
++        browserViewModel.pendingAddress?.let {
++            browserViewModel.pendingAddress = null
++            loadUrl(it)
++        }
++    }
++
++    private fun openTab(url: String) {
++        val app = requireContext().applicationContext as MiniBrowserApplication
++        addTab(Tab.newTab(requireContext(), app.browserContext, url))
++    }
++
++    private fun addTab(tab: Tab) {
++        setClients(tab)
++        browserViewModel.addTab(tab)
++        showTab(tab)
++    }
++
++    // Shows the tab, which is in the view model already, in place of the one that is shown.
++    private fun showTab(tab: Tab) {
++        browserViewModel.selectTab(tab.id)
++        dismissUnresponsiveDialog()
++        binding.tabContainerView.removeAllViews()
++        (tab.webview.parent as? ViewGroup)?.removeView(tab.webview)
++        binding.tabContainerView.addView(tab.webview)
++        binding.toolbarEditText.clearFocus()
++        binding.toolbarEditText.setText(tab.webview.url)
++        showProgress(tab.webview.progress)
++        updateTabCount()
++        if (!tab.webview.isWebProcessResponsive)
++            binding.root.postDelayed(showUnresponsiveDialogTask, UNRESPONSIVE_DIALOG_DELAY_MS)
++    }
++
++    private fun closeTab(tab: Tab) {
++        val wasSelected = isSelected(tab)
++        browserViewModel.removeTab(tab.id)
++        (tab.webview.parent as? ViewGroup)?.removeView(tab.webview)
++        tab.webview.destroy()
++        when {
++            browserViewModel.browserState.value.tabs.isEmpty() -> openTab(INITIAL_URL)
++            wasSelected -> showTab(selectedTab())
++            else -> updateTabCount()
++        }
++    }
++
++    // For Back in a tab that a page opened, which goes back to the page.
++    internal fun closeTabOpenedByPage(): Boolean {
++        val tab = selectedTab()
++        if (!tab.openedByPage || browserViewModel.browserState.value.tabs.size < 2)
++            return false
++        closeTab(tab)
++        return true
++    }
++
++    private fun isSelected(tab: Tab) = browserViewModel.browserState.value.selectedTabId == tab.id
++
++    private fun updateTabCount() {
++        val button = binding.toolbar.menu.findItem(R.id.action_tab).actionView
++        button?.findViewById<TextView>(R.id.tabs_count)?.text =
++            browserViewModel.browserState.value.tabs.size.toString()
++    }
++
++    private fun showTabs() {
++        hideKeyboard()
++        var dialog: AlertDialog? = null
++        val adapter = object : BaseAdapter() {
++            private val tabs get() = browserViewModel.browserState.value.tabs
++
++            override fun getCount() = tabs.size
++            override fun getItem(position: Int) = tabs[position]
++            override fun getItemId(position: Int) = position.toLong()
++
++            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
++                val view = convertView ?: layoutInflater.inflate(R.layout.tab_item, parent, false)
++                val tab = tabs[position]
++                view.findViewById<TextView>(R.id.tab_title).apply {
++                    text = tab.webview.title.ifEmpty { tab.webview.url }
++                    setTypeface(null, if (isSelected(tab)) Typeface.BOLD else Typeface.NORMAL)
+                 }
++                view.findViewById<TextView>(R.id.tab_url).text = tab.webview.url
++                view.findViewById<View>(R.id.tab_close).setOnClickListener {
++                    val last = tabs.size == 1
++                    closeTab(tab)
++                    if (last) dialog?.dismiss() else notifyDataSetChanged()
++                }
++                return view
++            }
++        }
++        dialog = AlertDialog.Builder(requireContext())
++            .setTitle(R.string.tabs)
++            .setAdapter(adapter) { _, position -> showTab(adapter.getItem(position)) }
++            .setPositiveButton(R.string.new_tab) { _, _ -> openTab(INITIAL_URL) }
++            .show()
++    }
++
++    private fun showProgress(progress: Int) {
++        binding.pageProgress.progress = progress
++        // Not over a fullscreen page, which has no toolbar.
++        if (progress in 1..99 && binding.toolbar.isVisible) {
++            binding.pageProgress.visibility = View.VISIBLE
++        } else {
++            binding.pageProgress.visibility = View.GONE
++        }
++    }
++
++    // A page can start a download by itself, so only one that the user surely asked for is saved without asking.
++    private fun onDownload(download: WPEDownload) {
++        val app = requireContext().applicationContext
++        if (download.hasGesture()) {
++            Downloads.save(app, download)
++            return
++        }
++        AlertDialog.Builder(requireContext())
++            .setTitle(R.string.download_prompt_title)
++            .setMessage(download.suggestedFileName)
++            .setPositiveButton(R.string.download_prompt_ok) { _, _ -> Downloads.save(app, download) }
++            .setNegativeButton(android.R.string.cancel) { _, _ -> download.cancel() }
++            .setOnCancelListener { download.cancel() }
++            .show()
++    }
++
++    // Tabs that are not shown call their clients too, which then leave the toolbar alone.
++    private fun setClients(tab: Tab) {
++        tab.webview.setWebChromeClient(object : WebChromeClient() {
++            override fun onProgressChanged(view: WebView, progress: Int) {
++                if (isSelected(tab))
++                    showProgress(progress)
++            }
++
++            override fun onCreateWindow(view: WebView, isUserGesture: Boolean): WebView? {
++                if (!isUserGesture || !isAdded || getView() == null)
++                    return null
++                val window = Tab.forWindow(requireContext(), view)
++                addTab(window)
++                return window.webview
++            }
++
++            override fun onCloseWindow(window: WebView) {
++                if (getView() != null)
++                    closeTab(tab)
+             }
+ 
+             // The page fills the WebView, which gets the whole screen when the toolbar and the system bars go.
+@@ -149,11 +279,11 @@ class BrowserFragment : Fragment(R.layout.fragment_browser) {
+             }
+         })
+ 
+-        selectedTab.webview.setWebViewClient(object : WebViewClient() {
++        tab.webview.setWebViewClient(object : WebViewClient() {
+             override fun onPageStarted(view: WebView, url: String) {
+-                if (url != errorPageStartPending)
+-                    showingErrorPage = false
+-                errorPageStartPending = null
++                if (url != tab.errorPageStartPending)
++                    tab.showingErrorPage = false
++                tab.errorPageStartPending = null
+                 showUrl(url)
+             }
+ 
+@@ -167,39 +297,41 @@ class BrowserFragment : Fragment(R.layout.fragment_browser) {
+             // processes without end. The view then keeps the last picture of the error page.
+             override fun onWebProcessTerminated(view: WebView, reason: Int) {
+                 Log.w(TAG, "The web process of ${view.url} ended, reason $reason")
+-                dismissUnresponsiveDialog()
+-                if (showingErrorPage) {
++                if (isSelected(tab))
++                    dismissUnresponsiveDialog()
++                if (tab.showingErrorPage) {
+                     Log.w(TAG, "The web process of the error page ended, which is not loaded again")
+                     return
+                 }
+-                showingErrorPage = true
+-                errorPageStartPending = view.url
++                tab.showingErrorPage = true
++                tab.errorPageStartPending = view.url
+                 view.loadAlternateHtml(ErrorPage.forWebProcessTermination(view.context, view.url, reason),
+                                        view.url, null)
+             }
+ 
+             override fun onWebProcessUnresponsive(view: WebView) {
+                 Log.w(TAG, "The web process of ${view.url} does not respond")
+-                binding.root.postDelayed(showUnresponsiveDialogTask, UNRESPONSIVE_DIALOG_DELAY_MS)
++                if (isSelected(tab))
++                    binding.root.postDelayed(showUnresponsiveDialogTask, UNRESPONSIVE_DIALOG_DELAY_MS)
++            }
++
++            override fun onDownloadStart(view: WebView, download: WPEDownload) {
++                if (isAdded) onDownload(download) else download.cancel()
+             }
+ 
+             override fun onWebProcessResponsive(view: WebView) {
+                 Log.i(TAG, "The web process of ${view.url} responds again")
+-                dismissUnresponsiveDialog()
++                if (isSelected(tab))
++                    dismissUnresponsiveDialog()
+             }
+ 
+             // The address the user is typing is kept.
+             private fun showUrl(url: String) {
+-                if (!binding.toolbarEditText.hasFocus()) {
++                if (isSelected(tab) && !binding.toolbarEditText.hasFocus()) {
+                     binding.toolbarEditText.setText(url)
+                 }
+             }
+         })
+-
+-        browserViewModel.pendingAddress?.let {
+-            browserViewModel.pendingAddress = null
+-            loadUrl(it)
+-        }
+     }
+ 
+     override fun onStart() {
+diff --git a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserViewModel.kt b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserViewModel.kt
+index b77b8a4..1be28ec 100644
+--- a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserViewModel.kt
++++ b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/BrowserViewModel.kt
+@@ -42,6 +42,21 @@ class BrowserViewModel : ViewModel() {
+         }
+     }
+ 
++    fun selectTab(id: String) {
++        _browserState.update { it.copy(selectedTabId = id) }
++    }
++
++    // Selects the tab next to it if it was the selected one. The caller destroys the view.
++    fun removeTab(id: String) {
++        _browserState.update {
++            val index = it.tabs.indexOfFirst { tab -> tab.id == id }
++            val tabs = it.tabs.filterNot { tab -> tab.id == id }
++            val selected = if (it.selectedTabId != id) it.selectedTabId
++                else tabs.getOrNull((index - 1).coerceAtLeast(0))?.id
++            it.copy(tabs = tabs, selectedTabId = selected)
++        }
++    }
++
+     // An address another app asked to open while the browser was not shown.
+     var pendingAddress: String? = null
+ 
+diff --git a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Downloads.kt b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Downloads.kt
+new file mode 100644
+index 0000000..6b56c9b
+--- /dev/null
++++ b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Downloads.kt
+@@ -0,0 +1,93 @@
++/**
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++package org.wpewebkit.tools.minibrowser
++
++import android.content.ContentValues
++import android.content.Context
++import android.os.Environment
++import android.os.Handler
++import android.os.Looper
++import android.provider.MediaStore
++import android.util.Log
++import android.widget.Toast
++import org.wpewebkit.wpeview.WPEDownload
++import java.io.File
++import java.io.IOException
++import java.util.UUID
++import kotlin.concurrent.thread
++
++private const val TAG = "Downloads"
++
++// Saves downloads in the device's Download folder. WebKit can only write to the app's own storage, so a download goes
++// to the cache first.
++object Downloads {
++    fun save(context: Context, download: WPEDownload) {
++        val app = context.applicationContext
++        val name = download.suggestedFileName.ifBlank { "download" }
++        val mimeType = download.mimeType
++        val directory = File(app.cacheDir, "downloads").apply { mkdirs() }
++        val file = File(directory, UUID.randomUUID().toString())
++        toast(app, app.getString(R.string.download_started, name))
++        download.start(file, object : WPEDownload.Listener {
++            override fun onProgress(download: WPEDownload, receivedBytes: Long, totalBytes: Long) = Unit
++
++            override fun onFinished(download: WPEDownload) {
++                thread {
++                    val message = try {
++                        publish(app, file, name, mimeType)
++                        R.string.download_finished
++                    } catch (e: Exception) {
++                        Log.e(TAG, "Cannot save a download", e)
++                        R.string.download_failed
++                    } finally {
++                        file.delete()
++                    }
++                    Handler(Looper.getMainLooper()).post { toast(app, app.getString(message, name)) }
++                }
++            }
++
++            override fun onFailed(download: WPEDownload, errorCode: Int, description: String) {
++                Log.e(TAG, "A download failed, error $errorCode: $description")
++                toast(app, app.getString(R.string.download_failed, name))
++            }
++        })
++    }
++
++    private fun publish(context: Context, file: File, name: String, mimeType: String) {
++        val resolver = context.contentResolver
++        val values = ContentValues().apply {
++            put(MediaStore.Downloads.DISPLAY_NAME, name)
++            if (mimeType.isNotEmpty())
++                put(MediaStore.Downloads.MIME_TYPE, mimeType)
++            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
++            put(MediaStore.Downloads.IS_PENDING, 1)
++        }
++        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
++            ?: throw IOException("MediaStore made no entry")
++        try {
++            val output = resolver.openOutputStream(uri) ?: throw IOException("MediaStore gave no stream")
++            output.use { to -> file.inputStream().use { from -> from.copyTo(to) } }
++            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
++        } catch (e: Exception) {
++            resolver.delete(uri, null, null)
++            throw e
++        }
++    }
++
++    private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
++}
+diff --git a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/MainActivity.kt b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/MainActivity.kt
+index 2af191f..f8551c9 100644
+--- a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/MainActivity.kt
++++ b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/MainActivity.kt
+@@ -90,6 +90,8 @@ class MainActivity : AppCompatActivity() {
+                 webView.goBack()
+                 return
+             }
++            if (currentFragment.closeTabOpenedByPage())
++                return
+         }
+         super.onBackPressed()
+     }
+diff --git a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Tab.kt b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Tab.kt
+index 3dd197d..b7ed04a 100644
+--- a/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Tab.kt
++++ b/tools/minibrowser/src/main/java/org/wpewebkit/tools/minibrowser/Tab.kt
+@@ -26,9 +26,20 @@ import java.util.UUID
+ 
+ data class Tab(
+     val id: String,
+-    val webview: WebView
++    val webview: WebView,
++    // Whether a page opened the tab, as a link with target=_blank does. Back then closes it.
++    val openedByPage: Boolean = false
+ ) {
++    // Whether the view shows the error page, from the moment it is asked to load it until another load starts, and the
++    // address of the error page while the start of its own load is still to come.
++    var showingErrorPage = false
++    var errorPageStartPending: String? = null
++
+     companion object {
++        // For WebChromeClient.onCreateWindow: WebKit loads the page into it.
++        fun forWindow(uiContext: Context, opener: WebView) =
++            Tab(UUID.randomUUID().toString(), WebView(uiContext, opener), openedByPage = true)
++
+         fun newTab(
+             uiContext: Context,
+             browserContext: BrowserContext,
+diff --git a/tools/minibrowser/src/main/res/layout/tab_item.xml b/tools/minibrowser/src/main/res/layout/tab_item.xml
+new file mode 100644
+index 0000000..22f75ae
+--- /dev/null
++++ b/tools/minibrowser/src/main/res/layout/tab_item.xml
+@@ -0,0 +1,43 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:descendantFocusability="blocksDescendants"
++    android:gravity="center_vertical"
++    android:minHeight="56dp"
++    android:orientation="horizontal"
++    android:paddingStart="24dp"
++    android:paddingEnd="8dp">
++
++    <LinearLayout
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_weight="1"
++        android:orientation="vertical">
++
++        <TextView
++            android:id="@+id/tab_title"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="1"
++            android:textAppearance="?attr/textAppearanceBody1" />
++
++        <TextView
++            android:id="@+id/tab_url"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="1"
++            android:textAppearance="?attr/textAppearanceCaption" />
++    </LinearLayout>
++
++    <ImageButton
++        android:id="@+id/tab_close"
++        android:layout_width="48dp"
++        android:layout_height="48dp"
++        android:background="?attr/selectableItemBackgroundBorderless"
++        android:contentDescription="@string/close_tab"
++        android:src="@drawable/baseline_close_20" />
++
++</LinearLayout>
+diff --git a/tools/minibrowser/src/main/res/layout/tabs_button.xml b/tools/minibrowser/src/main/res/layout/tabs_button.xml
+new file mode 100644
+index 0000000..fee07fb
+--- /dev/null
++++ b/tools/minibrowser/src/main/res/layout/tabs_button.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="48dp"
++    android:layout_height="48dp"
++    android:background="?attr/selectableItemBackgroundBorderless"
++    android:clickable="true"
++    android:contentDescription="@string/tabs"
++    android:focusable="true">
++
++    <TextView
++        android:id="@+id/tabs_count"
++        android:layout_width="28dp"
++        android:layout_height="28dp"
++        android:layout_gravity="center"
++        android:background="@drawable/tabs_icon_black_24"
++        android:gravity="center"
++        android:importantForAccessibility="no"
++        android:textColor="?attr/colorControlNormal"
++        android:textSize="11sp"
++        android:textStyle="bold" />
++
++</FrameLayout>
+diff --git a/tools/minibrowser/src/main/res/menu/main_menu.xml b/tools/minibrowser/src/main/res/menu/main_menu.xml
+index d54e156..27b084a 100644
+--- a/tools/minibrowser/src/main/res/menu/main_menu.xml
++++ b/tools/minibrowser/src/main/res/menu/main_menu.xml
+@@ -3,9 +3,8 @@
+     xmlns:app="http://schemas.android.com/apk/res-auto">
+     <item
+         android:id="@+id/action_tab"
+-        android:icon="@drawable/tabs_icon_black_18"
+-        android:iconTint="?attr/colorOnPrimary"
+-        android:title="Tabs"
++        android:title="@string/tabs"
++        app:actionLayout="@layout/tabs_button"
+         app:showAsAction="always" />
+ 
+     <item
+diff --git a/tools/minibrowser/src/main/res/values/strings.xml b/tools/minibrowser/src/main/res/values/strings.xml
+index 6804c7f..67d487a 100644
+--- a/tools/minibrowser/src/main/res/values/strings.xml
++++ b/tools/minibrowser/src/main/res/values/strings.xml
+@@ -6,6 +6,13 @@
+     <string name="action_reload">Reload</string>
+     <string name="no_open_tabs_description">No open tabs</string>
+     <string name="new_tab">New tab</string>
++    <string name="tabs">Tabs</string>
++    <string name="close_tab">Close tab</string>
++    <string name="download_prompt_title">Download this file?</string>
++    <string name="download_prompt_ok">Download</string>
++    <string name="download_started">Downloading %1$s</string>
++    <string name="download_finished">Saved %1$s in Download</string>
++    <string name="download_failed">Could not download %1$s</string>
+     <string name="action_stop">Stop</string>
+     <string name="action_settings">Settings</string>
+     <string name="search_hint">Enter URL</string>

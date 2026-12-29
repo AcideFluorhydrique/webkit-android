@@ -2,16 +2,19 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Apply this repository's changes to a wpe-android checkout.
 
-Gives MiniBrowser its own application ID and name, and builds arm64 only.
-Every replacement must match exactly once, so an upstream change that
-breaks one stops the build instead of being skipped silently.
+Applies patches/, gives MiniBrowser its own application ID and name, and builds
+arm64 only. Every patch must apply and every replacement must match exactly once,
+so an upstream change that breaks one stops the build instead of being skipped
+silently.
 """
 
 import argparse
+import subprocess
 from pathlib import Path
 
 APP_ID = "io.github.acidefluorhydrique.webkit.test"
 APP_NAME = "WebKit Test"
+PATCHES = Path(__file__).resolve().parent.parent / "patches"
 
 
 def replace_once(path, old, new):
@@ -27,6 +30,10 @@ def main():
     parser.add_argument("source", type=Path, help="wpe-android checkout")
     parser.add_argument("--version-code", type=int, default=1)
     args = parser.parse_args()
+
+    for patch in sorted(PATCHES.glob("*.patch")):
+        print(f"Applying {patch.name}")
+        subprocess.run(["git", "apply", "--verbose", str(patch)], cwd=args.source, check=True)
 
     app = args.source / "tools" / "minibrowser"
     gradle = app / "build.gradle"
