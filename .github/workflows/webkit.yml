@@ -1,0 +1,109 @@
+name: Build WebKit from source
+
+# 第 2 步：在 debian:trixie（跟 F-Droid 的 buildserver 一樣）裡用 Cerbero 從原始碼編譯
+# WPE WebKit，再用它編出 APK。單一 job 最多 6 小時，所以分成幾棒：
+# deps（工具和依賴）→ webkit1～3（ccache 接力）→ apk。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+    paths:
+      - ".github/workflows/webkit.yml"
+      - ".github/workflows/webkit-stage.yml"
+      - "scripts/build_webkit.sh"
+      - "scripts/debian-packages.txt"
+      - "scripts/versions.env"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deps:
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: deps
+
+  webkit1:
+    needs: deps
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: webkit1
+
+  webkit2:
+    needs: webkit1
+    if: needs.webkit1.outputs.done == 'false'
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: webkit2
+
+  webkit3:
+    needs: webkit2
+    if: needs.webkit2.outputs.done == 'false'
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: webkit3
+
+  apk:
+    needs: [webkit1, webkit2, webkit3]
+    if: >-
+      !cancelled() && (needs.webkit1.outputs.done == 'true' ||
+      needs.webkit2.outputs.done == 'true' || needs.webkit3.outputs.done == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: _repo
+          persist-credentials: false
+
+      - name: Check out wpe-android
+        run: |
+          . _repo/scripts/versions.env
+          git init -q wpe-android
+          git -C wpe-android fetch -q --depth 1 https://github.com/Igalia/wpe-android.git "$WPE_ANDROID_COMMIT"
+          git -C wpe-android checkout -q FETCH_HEAD
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: wpewebkit-arm64
+          path: packages
+
+      - name: Install the WebKit we built
+        working-directory: wpe-android
+        run: python3 tools/scripts/bootstrap.py -a arm64 --packages ../packages
+
+      - name: Apply our changes
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: python3 _repo/scripts/prepare.py wpe-android --version-code "$RUN_NUMBER"
+
+      - name: Build
+        working-directory: wpe-android
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --install "cmake;3.31.1" "ndk;29.0.14206865" \
+            "build-tools;35.0.0" "platforms;android-35" > /dev/null
+          ./gradlew :tools:minibrowser:assembleRelease
+
+      - name: Check and report
+        run: |
+          apk=$(ls wpe-android/tools/minibrowser/build/outputs/apk/release/*.apk)
+          python3 wpe-android/tools/scripts/check-16kb-alignment.py "$apk"
+          python3 _repo/scripts/apk_report.py "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webkit-android-from-source-arm64
+          path: wpe-android/tools/minibrowser/build/outputs/apk/release/*.apk
+          if-no-files-found: error

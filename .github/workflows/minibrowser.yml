@@ -12,10 +12,12 @@ on:
         default: ""
         type: string
   push:
-    branches: [main]
+    branches: [main, "test/**"]
     paths:
       - ".github/workflows/minibrowser.yml"
-      - "scripts/**"
+      - "scripts/prepare.py"
+      - "scripts/apk_report.py"
+      - "patches/**"
 
 permissions:
   contents: read
