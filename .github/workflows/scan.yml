@@ -1,0 +1,66 @@
+name: F-Droid scan
+
+# 第 3 步：用 F-Droid 的 scanner 掃所有會編進 APK 的原始碼（wpe-android、Cerbero、
+# WebKit 和每個依賴的 tarball），列出預編譯的二進位檔和不開源的依賴。不編譯。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+    paths:
+      - ".github/workflows/scan.yml"
+      - "scripts/fdroid_scan.py"
+      - "scripts/unpack_sources.py"
+      - "scripts/fetch_sources.sh"
+      - "scripts/versions.env"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
+
+      - name: Fetch the sources
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q python3-distro > /dev/null
+          WORK="$PWD/work" repo/scripts/fetch_sources.sh
+
+      - name: Lay them out
+        run: |
+          . repo/scripts/versions.env
+          mkdir -p scan
+          git init -q scan/wpe-android
+          git -C scan/wpe-android fetch -q --depth 1 https://github.com/Igalia/wpe-android.git "$WPE_ANDROID_COMMIT"
+          git -C scan/wpe-android checkout -q FETCH_HEAD
+          python3 repo/scripts/prepare.py scan/wpe-android
+          rm -rf scan/wpe-android/.git work/cerbero/.git
+          mv work/cerbero scan/cerbero
+          python3 repo/scripts/unpack_sources.py work/sources scan
+          ls scan
+
+      - name: Scan
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install -q fdroidserver==2.4.5
+          "$RUNNER_TEMP/fdroid/bin/python" -I repo/scripts/fdroid_scan.py scan out
+          cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fdroid-scan
+          path: out/
