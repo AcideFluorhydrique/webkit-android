@@ -1,0 +1,82 @@
+name: Build MiniBrowser
+
+# 第 1 步：用 Igalia 預編譯的 WPE WebKit 編出 MiniBrowser，裝到手機上看好不好用。
+# WebKit 本身不在這裡編譯。上游原始碼放在工作目錄的根，本 repo 放在 _repo/。
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "wpe-android 的 commit / tag / 分支（留空 = 下面固定的 commit）"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/minibrowser.yml"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # wpe-android main, WPE WebKit 2.55.2.4
+  UPSTREAM_REF: 42de8086c8535c89711dd0b8fd8dab725ffc03f5
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out wpe-android
+        uses: actions/checkout@v7
+        with:
+          repository: Igalia/wpe-android
+          ref: ${{ inputs.upstream_ref || env.UPSTREAM_REF }}
+          persist-credentials: false
+
+      - name: Check out this repository
+        uses: actions/checkout@v7
+        with:
+          path: _repo
+          persist-credentials: false
+
+      # 上游自己的 action：Java 17、Android SDK、Gradle，並下載預編譯的 WPE WebKit
+      - name: Set up the Android build
+        uses: ./.github/actions/setup-android-build
+        with:
+          arch: arm64
+          free_disk_space: true
+
+      - name: Apply our changes
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 _repo/scripts/prepare.py . --version-code "$RUN_NUMBER"
+          git diff
+
+      - name: Build
+        run: ./gradlew :tools:minibrowser:assembleRelease
+
+      - name: Check the 16 KB page alignment
+        run: python3 tools/scripts/check-16kb-alignment.py tools/minibrowser/build/outputs/apk/release/*.apk
+
+      - name: Report what is in the APK
+        run: |
+          {
+            echo "wpe-android \`$(git rev-parse HEAD)\`"
+            echo
+            python3 _repo/scripts/apk_report.py tools/minibrowser/build/outputs/apk/release/*.apk
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: webkit-android-test-arm64
+          path: tools/minibrowser/build/outputs/apk/release/*.apk
+          if-no-files-found: error
