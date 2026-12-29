@@ -19,7 +19,7 @@ The scanner only sees source trees. What the build downloads besides them:
 
 | Download | From | Note |
 |---|---|---|
-| Android NDK r29 | dl.google.com | The recipe's `ndk:` field. Still to check that the build server has r29 |
+| Android NDK r29 | dl.google.com | The recipe's `ndk:` field. fdroidserver installs it with sdkmanager, and r29 is in F-Droid's SDK transparency log |
 | Gradle plugins, androidx, Material | Google Maven, Maven Central, Gradle plugin portal | |
 | `openxr_loader_for_android` | Maven Central | An AAR with a native library, Apache-2.0. Cerbero builds the same loader from source |
 | setuptools, packaging, pip | PyPI | For Cerbero's build tools |
