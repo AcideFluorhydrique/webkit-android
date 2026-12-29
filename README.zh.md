@@ -10,9 +10,9 @@
 
 ## 進度
 
-- [ ] 1. 用預編譯的 WPE WebKit 編出 MiniBrowser，在實機上試用
+- [x] 1. 用預編譯的 WPE WebKit 編出 MiniBrowser，在實機上試用
 - [ ] 2. 用 [Cerbero](https://github.com/Igalia/wpe-android-cerbero) 從原始碼編譯 WPE WebKit（arm64）
-- [ ] 3. 用 F-Droid scanner 掃描，列出要替換的東西
+- [x] 3. 用 F-Droid scanner 掃描，列出要替換的東西：[報告](reports/fdroid-scan-2.55.2.4.md)
 - [ ] 4. 做成能日常使用的瀏覽器：分頁、書籤、下載
 
 ## 編譯
@@ -23,7 +23,7 @@ Actions → **Build MiniBrowser** → Run workflow。完成後在該次執行的
 
 ## 改了什麼
 
-[`scripts/prepare.py`](scripts/prepare.py) 只改 application ID、App 名稱、版本號，並限定只編 arm64。其他都是上游的 MiniBrowser。
+[`scripts/prepare.py`](scripts/prepare.py) 會改 application ID、App 名稱、版本號，限定只編 arm64，並套用 [`patches/`](patches)：讓 MiniBrowser 有分頁、下載和能用的「停止」。其他都是上游的 MiniBrowser。
 
 ## 授權
 

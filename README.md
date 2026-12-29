@@ -10,9 +10,9 @@ An experiment: can a WebKit browser for Android be built from source and meet [F
 
 ## Progress
 
-- [ ] 1. Build MiniBrowser with the prebuilt WPE WebKit and try it on a real device
+- [x] 1. Build MiniBrowser with the prebuilt WPE WebKit and try it on a real device
 - [ ] 2. Build WPE WebKit from source with [Cerbero](https://github.com/Igalia/wpe-android-cerbero) (arm64)
-- [ ] 3. Run the F-Droid scanner and list what has to be replaced
+- [x] 3. Run the F-Droid scanner and list what has to be replaced: [report](reports/fdroid-scan-2.55.2.4.md)
 - [ ] 4. Make it usable day to day: tabs, bookmarks, downloads
 
 ## Build
@@ -23,7 +23,7 @@ Each build is signed with a temporary debug key, so uninstall the old version be
 
 ## What is changed
 
-[`scripts/prepare.py`](scripts/prepare.py) only sets the application ID, app name and version code, and limits the build to arm64. Everything else is upstream's MiniBrowser.
+[`scripts/prepare.py`](scripts/prepare.py) sets the application ID, app name and version code, limits the build to arm64, and applies [`patches/`](patches), which give MiniBrowser tabs, downloads and a working Stop. Everything else is upstream's MiniBrowser.
 
 ## License
 
