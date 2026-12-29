@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Apply this repository's changes to a wpe-android checkout.
+
+Gives MiniBrowser its own application ID and name, and builds arm64 only.
+Every replacement must match exactly once, so an upstream change that
+breaks one stops the build instead of being skipped silently.
+"""
+
+import argparse
+from pathlib import Path
+
+APP_ID = "io.github.acidefluorhydrique.webkit.test"
+APP_NAME = "WebKit Test"
+
+
+def replace_once(path, old, new):
+    text = path.read_text(encoding="utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{path}: expected 1 match for {old!r}, found {count}")
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="wpe-android checkout")
+    parser.add_argument("--version-code", type=int, default=1)
+    args = parser.parse_args()
+
+    app = args.source / "tools" / "minibrowser"
+    gradle = app / "build.gradle"
+
+    # Only the application ID changes. The namespace stays, as the code uses it.
+    replace_once(gradle, "    defaultConfig {\n",
+                 f'    defaultConfig {{\n        applicationId = "{APP_ID}"\n')
+    replace_once(gradle, "versionCode = libs.versions.app.version.code.get().toInteger()",
+                 f"versionCode = {args.version_code}")
+    replace_once(gradle, 'include "arm64-v8a", "x86_64"', 'include "arm64-v8a"')
+    replace_once(app / "src/main/res/values/strings.xml",
+                 '<string name="app_name">MiniBrowser</string>',
+                 f'<string name="app_name">{APP_NAME}</string>')
+
+
+if __name__ == "__main__":
+    main()
