@@ -119,10 +119,22 @@ def main():
     for site in args.site:
         name, url = site.split("=", 1)
         print("Opening", name, flush=True)
+        shell(f"log -t emulator-test 'Opening {name}'")
         open_page(url)
-        for seconds in (20, 25):
-            time.sleep(seconds)
-            picture(f"{name}-{seconds}")
+        time.sleep(25)
+        picture(f"site-{name}-1-loaded")
+        # On phones the player is near the top of the page. In a list of videos this opens one.
+        shell(f"input tap {width // 2} {height // 5}")
+        time.sleep(15)
+        picture(f"site-{name}-2-touched")
+        # The last two differ if a video plays.
+        time.sleep(5)
+        picture(f"site-{name}-3-later")
+        shell(f"input tap {width // 2} {height // 5}")
+        time.sleep(10)
+        picture(f"site-{name}-4-touched-again")
+        time.sleep(5)
+        picture(f"site-{name}-5-later")
 
     recorder.terminate()
     (args.out / "results.json").write_text(json.dumps(results, indent=2))

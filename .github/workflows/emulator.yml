@@ -81,7 +81,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -feature -GLAsyncSwap -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site webkit=https://webkit.org/
+          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site dashjs=https://reference.dashif.org/dash.js/latest/samples/getting-started/auto-load-single-video.html --site "youtube=https://m.youtube.com/watch?v=dQw4w9WgXcQ" --site rumble=https://rumble.com/videos
 
       - name: Summary
         if: always()
