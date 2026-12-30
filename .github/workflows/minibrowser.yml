@@ -63,7 +63,7 @@ jobs:
           git diff
 
       - name: Build
-        run: ./gradlew :tools:minibrowser:assembleRelease
+        run: ./gradlew :tools:minibrowser:assembleRelease :tools:minibrowser:assembleDebug
 
       - name: Check the 16 KB page alignment
         run: python3 tools/scripts/check-16kb-alignment.py tools/minibrowser/build/outputs/apk/release/*.apk
@@ -81,4 +81,12 @@ jobs:
         with:
           name: webkit-android-test-arm64
           path: tools/minibrowser/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      # 除錯版會輸出 GStreamer 的 log，只用來查影音問題
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: webkit-android-debug-arm64
+          path: tools/minibrowser/build/outputs/apk/debug/*.apk
           if-no-files-found: error

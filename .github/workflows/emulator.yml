@@ -81,7 +81,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -feature -GLAsyncSwap -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site bilibili=https://www.bilibili.com/video/BV1GJ411x7h7 --site bilibili-mobile=https://m.bilibili.com/video/BV1GJ411x7h7
+          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site webkit=https://webkit.org/
 
       - name: Summary
         if: always()

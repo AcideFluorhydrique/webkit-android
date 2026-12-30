@@ -41,6 +41,12 @@ async function feed(source, type, url) {
 
 async function start() {
   video.muted = muted === "muted";
+  // Pages may only play sound after a touch.
+  if (!video.muted) {
+    note("touch the page to start");
+    await new Promise(resolve => document.addEventListener("click", resolve, { once: true }));
+  }
+  setTimeout(report, 12000);
   if (kind === "file" || kind === "fullscreen" || kind === "cover") {
     video.loop = kind !== "file";
     video.src = clip === "vp9" ? "vp9.webm" : `${clip}.mp4`;
@@ -63,8 +69,7 @@ async function start() {
   video.play().then(() => note("play() resolved"), error => note(`play(): ${error}`));
 }
 
-start().catch(error => note(`failed: ${error}`));
-setTimeout(() => {
+function report() {
   const quality = video.getVideoPlaybackQuality();
   const supported = {};
   for (const [name, type] of Object.entries(types))
@@ -73,5 +78,6 @@ setTimeout(() => {
     id, time: video.currentTime, size: [video.videoWidth, video.videoHeight],
     frames: quality.totalVideoFrames, dropped: quality.droppedVideoFrames,
     error: video.error && `${video.error.code} ${video.error.message}`, supported, log, userAgent: navigator.userAgent }) });
-}, 12000);
+}
+start().catch(error => note(`failed: ${error}`));
 </script>

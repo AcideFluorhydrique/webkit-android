@@ -70,11 +70,19 @@ def main():
 
     def test(name):
         open_page(f"http://10.0.2.2:{PORT}/media.html?{name}")
-        with arrived:
-            arrived.wait_for(lambda: name in results, timeout=60)
+        # Sound needs a touch, which a page that is still loading misses.
+        for _ in range(20):
+            if not name.endswith(".muted"):
+                shell(f"input tap {width // 2} {height // 2}")
+            with arrived:
+                if arrived.wait_for(lambda: name in results, timeout=3):
+                    break
         picture(name)
         print(name, json.dumps(results.get(name)), flush=True)
 
+    width, height = map(int, shell("wm size").split()[-1].split("x"))
+    # Android's hint about fullscreen would cover the pictures.
+    shell("settings put secure immersive_mode_confirmations confirmed")
     adb("logcat", "-G", "16M")
     adb("logcat", "-c")
     log = (args.out / "logcat.txt").open("wb")
@@ -95,8 +103,6 @@ def main():
         test(f"mse.{clip}")
     test("mse.h264.muted")
 
-    size = shell("wm size").split()[-1].split("x")
-    width, height = int(size[0]), int(size[1])
     for name in ["fullscreen.h264.muted", "cover.h264.muted"]:
         test(name)
         shell(f"input tap {width // 2} {height * 6 // 10}")
