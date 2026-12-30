@@ -1,0 +1,94 @@
+name: Try in an emulator
+
+# 在 GitHub 的 runner 上用 Android 模擬器（x86_64、KVM）試瀏覽器：影片格式、MSE、全螢幕、分頁按鈕和實際網站。
+# WebKit 用 Igalia 預編譯的 x86_64 版。截圖、結果和 log 在 artifact 裡。
+# 模擬器沒有手機廠商的硬體解碼器，所以這裡能播不代表手機一定能播。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "test/**"]
+    paths:
+      - ".github/workflows/emulator.yml"
+      - "tests/emulator/**"
+      - "patches/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # wpe-android main, WPE WebKit 2.55.2.4
+  UPSTREAM_REF: 42de8086c8535c89711dd0b8fd8dab725ffc03f5
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out wpe-android
+        uses: actions/checkout@v7
+        with:
+          repository: Igalia/wpe-android
+          ref: ${{ env.UPSTREAM_REF }}
+          persist-credentials: false
+
+      - name: Check out this repository
+        uses: actions/checkout@v7
+        with:
+          path: _repo
+          persist-credentials: false
+
+      - name: Set up the Android build
+        uses: ./.github/actions/setup-android-build
+        with:
+          arch: x86_64
+          free_disk_space: true
+
+      - name: Apply our changes
+        run: python3 _repo/scripts/prepare.py . --abi x86_64
+
+      # debug 版才會輸出 GStreamer 的 log
+      - name: Build
+        run: ./gradlew :tools:minibrowser:assembleDebug
+
+      - name: Make the clips
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q ffmpeg > /dev/null
+          mkdir clips
+          cp _repo/tests/emulator/media.html clips/
+          bash _repo/tests/emulator/make_clips.sh clips
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # 模擬器的設定和上游的 test.yml 相同
+      - name: Try the browser
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-build: 16428233
+          force-avd-creation: true
+          emulator-options: -feature -GLAsyncSwap -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site bilibili=https://www.bilibili.com/video/BV1GJ411x7h7 --site bilibili-mobile=https://m.bilibili.com/video/BV1GJ411x7h7
+
+      - name: Summary
+        if: always()
+        run: cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: emulator
+          path: out/

@@ -3,7 +3,7 @@
 """Apply this repository's changes to a wpe-android checkout.
 
 Applies patches/, gives MiniBrowser its own application ID and name, and builds
-arm64 only. Every patch must apply and every replacement must match exactly once,
+one architecture, arm64 unless told otherwise. Every patch must apply and every replacement must match exactly once,
 so an upstream change that breaks one stops the build instead of being skipped
 silently.
 """
@@ -29,6 +29,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="wpe-android checkout")
     parser.add_argument("--version-code", type=int, default=1)
+    parser.add_argument("--abi", choices=["arm64-v8a", "x86_64"], default="arm64-v8a")
     args = parser.parse_args()
 
     for patch in sorted(PATCHES.glob("*.patch")):
@@ -43,7 +44,7 @@ def main():
                  f'    defaultConfig {{\n        applicationId = "{APP_ID}"\n')
     replace_once(gradle, "versionCode = libs.versions.app.version.code.get().toInteger()",
                  f"versionCode = {args.version_code}")
-    replace_once(gradle, 'include "arm64-v8a", "x86_64"', 'include "arm64-v8a"')
+    replace_once(gradle, 'include "arm64-v8a", "x86_64"', f'include "{args.abi}"')
     replace_once(app / "src/main/res/values/strings.xml",
                  '<string name="app_name">MiniBrowser</string>',
                  f'<string name="app_name">{APP_NAME}</string>')

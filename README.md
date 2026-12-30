@@ -11,7 +11,7 @@ An experiment: can a WebKit browser for Android be built from source and meet [F
 ## Progress
 
 - [x] 1. Build MiniBrowser with the prebuilt WPE WebKit and try it on a real device
-- [ ] 2. Build WPE WebKit from source with [Cerbero](https://github.com/Igalia/wpe-android-cerbero) (arm64)
+- [x] 2. Build WPE WebKit from source with [Cerbero](https://github.com/Igalia/wpe-android-cerbero) (arm64)
 - [x] 3. Run the F-Droid scanner and list what has to be replaced: [report](reports/fdroid-scan-2.55.2.4.md)
 - [ ] 4. Make it usable day to day: tabs, bookmarks, downloads
 

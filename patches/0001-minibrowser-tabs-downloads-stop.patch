@@ -455,6 +455,21 @@ index 3dd197d..b7ed04a 100644
          fun newTab(
              uiContext: Context,
              browserContext: BrowserContext,
+diff --git a/tools/minibrowser/src/main/res/drawable/tabs_frame.xml b/tools/minibrowser/src/main/res/drawable/tabs_frame.xml
+new file mode 100644
+index 0000000..ab73d38
+--- /dev/null
++++ b/tools/minibrowser/src/main/res/drawable/tabs_frame.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- White, and tinted by the view that shows it. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <corners android:radius="4dp" />
++    <stroke
++        android:width="2dp"
++        android:color="@android:color/white" />
++</shape>
 diff --git a/tools/minibrowser/src/main/res/layout/tab_item.xml b/tools/minibrowser/src/main/res/layout/tab_item.xml
 new file mode 100644
 index 0000000..22f75ae
@@ -506,10 +521,10 @@ index 0000000..22f75ae
 +</LinearLayout>
 diff --git a/tools/minibrowser/src/main/res/layout/tabs_button.xml b/tools/minibrowser/src/main/res/layout/tabs_button.xml
 new file mode 100644
-index 0000000..fee07fb
+index 0000000..b716a72
 --- /dev/null
 +++ b/tools/minibrowser/src/main/res/layout/tabs_button.xml
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="48dp"
@@ -521,10 +536,11 @@ index 0000000..fee07fb
 +
 +    <TextView
 +        android:id="@+id/tabs_count"
-+        android:layout_width="28dp"
-+        android:layout_height="28dp"
++        android:layout_width="24dp"
++        android:layout_height="24dp"
 +        android:layout_gravity="center"
-+        android:background="@drawable/tabs_icon_black_24"
++        android:background="@drawable/tabs_frame"
++        android:backgroundTint="?attr/colorControlNormal"
 +        android:gravity="center"
 +        android:importantForAccessibility="no"
 +        android:textColor="?attr/colorControlNormal"

@@ -11,7 +11,7 @@
 ## 進度
 
 - [x] 1. 用預編譯的 WPE WebKit 編出 MiniBrowser，在實機上試用
-- [ ] 2. 用 [Cerbero](https://github.com/Igalia/wpe-android-cerbero) 從原始碼編譯 WPE WebKit（arm64）
+- [x] 2. 用 [Cerbero](https://github.com/Igalia/wpe-android-cerbero) 從原始碼編譯 WPE WebKit（arm64）
 - [x] 3. 用 F-Droid scanner 掃描，列出要替換的東西：[報告](reports/fdroid-scan-2.55.2.4.md)
 - [ ] 4. 做成能日常使用的瀏覽器：分頁、書籤、下載
 

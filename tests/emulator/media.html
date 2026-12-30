@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media test</title>
+<style>
+  body { font: 14px sans-serif; margin: 12px; }
+  video { width: 100%; background: #444; }
+  video.cover { object-fit: cover; }
+  button { width: 100%; height: 45vh; font-size: 24px; }
+</style>
+<video playsinline></video>
+<button hidden>Fullscreen</button>
+<pre></pre>
+<script>
+// The query is <test>.<clip>[.muted], for example mse.h264. The result goes to the server that has the page.
+const id = location.search.slice(1);
+const [kind, clip, muted] = id.split(".");
+const types = {
+  h264: 'video/mp4; codecs="avc1.64001e"', hevc: 'video/mp4; codecs="hev1.1.6.L63.90"',
+  av1: 'video/mp4; codecs="av01.0.01M.08"', vp9: 'video/webm; codecs="vp9"',
+  aac: 'audio/mp4; codecs="mp4a.40.2"',
+};
+const video = document.querySelector("video");
+const log = [];
+const note = text => { log.push(`${Math.round(performance.now())} ${text}`); document.querySelector("pre").textContent = log.join("\n"); };
+for (const name of ["loadedmetadata", "canplay", "playing", "waiting", "stalled", "error", "ended"])
+  video.addEventListener(name, () => note(name));
+
+async function feed(source, type, url) {
+  const buffer = source.addSourceBuffer(type);
+  buffer.addEventListener("error", () => note(`SourceBuffer error, ${type}`));
+  const data = await (await fetch(url)).arrayBuffer();
+  // In parts, as players do.
+  for (let at = 0; at < data.byteLength; at += 100000) {
+    const done = new Promise(resolve => buffer.addEventListener("updateend", resolve, { once: true }));
+    buffer.appendBuffer(data.slice(at, at + 100000));
+    await done;
+  }
+  note(`appended ${data.byteLength} of ${url}`);
+}
+
+async function start() {
+  video.muted = muted === "muted";
+  if (kind === "file" || kind === "fullscreen" || kind === "cover") {
+    video.loop = kind !== "file";
+    video.src = clip === "vp9" ? "vp9.webm" : `${clip}.mp4`;
+  } else {
+    const source = new MediaSource();
+    video.src = URL.createObjectURL(source);
+    await new Promise(resolve => source.addEventListener("sourceopen", resolve, { once: true }));
+    const feeds = [feed(source, types[clip], clip === "vp9" ? "vp9-video.webm" : `${clip}-video.mp4`)];
+    if (muted !== "muted")
+      feeds.push(feed(source, types.aac, "aac-audio.mp4"));
+    Promise.all(feeds).then(() => source.endOfStream(), error => note(`append: ${error}`));
+  }
+  if (kind === "cover")
+    video.className = "cover";
+  if (kind === "fullscreen" || kind === "cover") {
+    const button = document.querySelector("button");
+    button.hidden = false;
+    button.onclick = () => video.requestFullscreen().then(() => note("fullscreen"), error => note(`fullscreen: ${error}`));
+  }
+  video.play().then(() => note("play() resolved"), error => note(`play(): ${error}`));
+}
+
+start().catch(error => note(`failed: ${error}`));
+setTimeout(() => {
+  const quality = video.getVideoPlaybackQuality();
+  const supported = {};
+  for (const [name, type] of Object.entries(types))
+    supported[name] = [window.MediaSource ? MediaSource.isTypeSupported(type) : null, video.canPlayType(type)];
+  fetch("/result", { method: "POST", body: JSON.stringify({
+    id, time: video.currentTime, size: [video.videoWidth, video.videoHeight],
+    frames: quality.totalVideoFrames, dropped: quality.droppedVideoFrames,
+    error: video.error && `${video.error.code} ${video.error.message}`, supported, log, userAgent: navigator.userAgent }) });
+}, 12000);
+</script>
