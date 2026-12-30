@@ -12,3 +12,16 @@ arm64, upstream's Cerbero settings unchanged, on GitHub's free runners. [Run](ht
 | APK | 98.9 MiB, 339 native libraries, `libWPEWebKit-2.0.so` 118.9 MiB unpacked |
 
 The APK has the same files as the one made with Igalia's prebuilt WebKit. Of the 339 native libraries, 336 differ in content. The three that are identical are `libopenxr_loader.so` (prebuilt, from Maven Central), `libc++_shared.so` (from the NDK) and `libicudata_70.so` (only data).
+
+## Without the GPL codecs and librtmp
+
+The same build with [`0001-no-gpl-codecs-and-librtmp.patch`](../cerbero-patches/0001-no-gpl-codecs-and-librtmp.patch). [Run](https://github.com/AcideFluorhydrique/webkit-android/actions/runs/52827486977), commit 5e00c8c.
+
+| | Baseline | Without |
+|---|---|---|
+| APK | 103,746,314 bytes | 103,563,072 bytes, 183 kB less |
+| Native libraries | 339 | 333 |
+| Recipes built | | 7 fewer: a52dec, libdca, librtmp, x264, x265 (3 variants) |
+| Peak disk use of the machine | not measured | 70 GiB, of which 32 GB were in use before the build |
+
+The six libraries that are gone: `liba52`, `libdca`, `librtmp` and the GStreamer plugins `a52dec`, `dtsdec`, `rtmp`. No other file differs by more than 2 kB. No GStreamer plugin that is left declares the GPL. The times cannot be compared, as this build had a warm ccache: 14 min for the dependencies and 15 min for WebKit, whole jobs.
