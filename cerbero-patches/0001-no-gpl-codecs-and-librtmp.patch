@@ -1,0 +1,138 @@
+Leave out the GPL codecs and librtmp
+
+The GStreamer plugins for AC-3 (a52dec), DTS (libdca) and RTMP (librtmp), and
+x264 and x265, whose plugins are built but not packaged. RTMP stays available
+through GStreamer's own rtmp2 plugin.
+
+diff --git a/packages/wpewebkit.package b/packages/wpewebkit.package
+index 76980682..f28dd636 100644
+--- a/packages/wpewebkit.package
++++ b/packages/wpewebkit.package
+@@ -36,9 +36,7 @@ class SDKPackage(package.SDKPackage):
+        ('gstreamer-1.0-effects', False, True),
+        ('gstreamer-1.0-net', False, True),
+        ('gstreamer-1.0-visualizers', False, True),
+-       ('gstreamer-1.0-codecs-gpl', False, True),
+        ('gstreamer-1.0-codecs-restricted', False, True),
+-       ('gstreamer-1.0-net-restricted', False, True),
+        ('gstreamer-1.0-dvd', False, False),
+        ('gstreamer-1.0-libav', False, False),
+        ('gstreamer-1.0-encoding', False, False),
+diff --git a/recipes/gst-plugins-bad-1.0.recipe b/recipes/gst-plugins-bad-1.0.recipe
+index d124f832..9e3e7136 100644
+--- a/recipes/gst-plugins-bad-1.0.recipe
++++ b/recipes/gst-plugins-bad-1.0.recipe
+@@ -19,7 +19,7 @@ class Recipe(custom.GStreamer):
+     ]
+     # Explicitly enable plugins that we provide dependencies for to ensure that
+     # we error out if they weren't found.
+-    meson_options = {'gpl': 'enabled',
++    meson_options = {'gpl': 'disabled',
+                      # enabled plugins
+                      'aes': 'enabled',
+                      'analyticsoverlay': 'enabled',
+@@ -31,7 +31,7 @@ class Recipe(custom.GStreamer):
+                      'dash': 'enabled',
+                      'decklink': 'enabled',
+                      'dtls': 'enabled',
+-                     'dts': 'enabled',
++                     'dts': 'disabled',
+                      'hls': 'enabled',
+                      'hls-crypto': 'openssl',
+                      'ivfparse': 'enabled',
+@@ -41,7 +41,7 @@ class Recipe(custom.GStreamer):
+                      'openjpeg': 'enabled',
+                      'qroverlay': 'enabled',
+                      'opus': 'enabled',
+-                     'rtmp': 'enabled',
++                     'rtmp': 'disabled',
+                      'rtmp2': 'enabled',
+                      'sbc': 'enabled',
+                      'sctp': 'enabled',
+@@ -93,8 +93,8 @@ class Recipe(custom.GStreamer):
+                      'wildmidi': 'disabled',
+                     }
+     deps = ['gstreamer-1.0', 'gst-plugins-base-1.0', 'bzip2', 'libass',
+-            'zlib', 'openh264', 'opus', 'lcevcdec', 'librtmp', 'libxml2',
+-            'libsrtp', 'libdca', 'libdvdnav', 'libnice',
++            'zlib', 'openh264', 'opus', 'lcevcdec', 'libxml2',
++            'libsrtp', 'libdvdnav', 'libnice',
+             'soundtouch', 'vo-aacenc', 'openjpeg', 'openssl',
+             'pango', 'spandsp', 'webrtc-audio-processing', 'sbc', 'ladspa',
+             'srt', 'zbar', 'libltc', 'qrencode', 'json-glib']
+@@ -336,11 +336,9 @@ class Recipe(custom.GStreamer):
+     }
+ 
+     files_plugins_codecs_gpl = [
+-        '%(libdir)s/gstreamer-1.0/libgstdtsdec%(mext)s',
+     ]
+ 
+     files_plugins_codecs_gpl_devel = [
+-        '%(libdir)s/gstreamer-1.0/libgstdtsdec.a', '%(libdir)s/gstreamer-1.0/libgstdtsdec.la',
+     ]
+ 
+     files_plugins_codecs_restricted = [
+@@ -404,11 +402,9 @@ class Recipe(custom.GStreamer):
+     ]
+ 
+     files_plugins_net_restricted = [
+-             '%(libdir)s/gstreamer-1.0/libgstrtmp%(mext)s',
+     ]
+ 
+     files_plugins_net_restricted_devel = [
+-             '%(libdir)s/gstreamer-1.0/libgstrtmp.a', '%(libdir)s/gstreamer-1.0/libgstrtmp.la',
+     ]
+ 
+     files_plugins_capture = [
+@@ -559,7 +555,7 @@ class Recipe(custom.GStreamer):
+         else:
+             self.enable_plugin('svtav1', 'codecs', dep='svt-av1')
+ 
+-        self.enable_plugin('x265', 'codecs_gpl_restricted', dep='x265')
++        self.meson_options['x265'] = 'disabled'
+ 
+         if not Platform.is_app_platform(self.config.target_platform):
+             # These need plugins
+diff --git a/recipes/gst-plugins-ugly-1.0.recipe b/recipes/gst-plugins-ugly-1.0.recipe
+index de06daf2..66f300f0 100644
+--- a/recipes/gst-plugins-ugly-1.0.recipe
++++ b/recipes/gst-plugins-ugly-1.0.recipe
+@@ -5,13 +5,12 @@ class Recipe(custom.GStreamer):
+     name = 'gst-plugins-ugly-1.0'
+     btype = BuildType.MESON
+     tarball_checksum = '51ae53002e3bbe9ed0f2215020c5a248bf0ed41b9d9a2a4e102b8583fedab61c'
+-    meson_options = {'gpl': 'enabled',
++    meson_options = {'gpl': 'disabled',
+                      # enabled plugins
+-                     'a52dec': 'enabled',
+-                     'dvdread': 'enabled',
+-                     'x264': 'enabled'}
+-    deps = ['gstreamer-1.0', 'gst-plugins-base-1.0', 'a52dec',
+-            'libdvdread', 'x264']
++                     'a52dec': 'disabled',
++                     'dvdread': 'disabled',
++                     'x264': 'disabled'}
++    deps = ['gstreamer-1.0', 'gst-plugins-base-1.0']
+ 
+     files_plugins_codecs_restricted = [
+              '%(libdir)s/gstreamer-1.0/libgstasf%(mext)s',
+@@ -34,11 +33,9 @@ class Recipe(custom.GStreamer):
+     ]
+ 
+     files_plugins_codecs_gpl = [
+-             '%(libdir)s/gstreamer-1.0/libgsta52dec%(mext)s',
+     ]
+ 
+     files_plugins_codecs_gpl_devel = [
+-             '%(libdir)s/gstreamer-1.0/libgsta52dec.a', '%(libdir)s/gstreamer-1.0/libgsta52dec.la',
+     ]
+ 
+     files_plugins_dvd_gpl = [
+@@ -55,7 +52,5 @@ class Recipe(custom.GStreamer):
+         if Platform.is_app_platform(self.config.target_platform):
+             self.disable_plugin('dvdread', 'dvd_gpl', dep='libdvdread')
+ 
+-        self.enable_plugin('x264', 'codecs_gpl_restricted', dep='x264')
+-
+         if self.config.variants.nodebug:
+             self.append_env('CFLAGS', '-DGST_LEVEL_MAX=GST_LEVEL_FIXME')

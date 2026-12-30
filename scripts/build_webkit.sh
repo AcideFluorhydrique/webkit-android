@@ -50,6 +50,11 @@ setup() {
         git init -q "$cerbero_dir"
         git -C "$cerbero_dir" fetch -q --depth 1 https://github.com/Igalia/wpe-android-cerbero.git "$CERBERO_COMMIT"
         git -C "$cerbero_dir" checkout -q FETCH_HEAD
+        for patch in "$here"/../cerbero-patches/*.patch; do
+            [ -e "$patch" ] || continue
+            echo "Applying ${patch##*/}"
+            git -C "$cerbero_dir" apply "$patch"
+        done
     fi
     cat > "$WORK/local.cbc" <<CBC
 home_dir = "$WORK/cerbero-home"

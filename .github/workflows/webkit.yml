@@ -12,6 +12,7 @@ on:
       - ".github/workflows/webkit.yml"
       - ".github/workflows/webkit-stage.yml"
       - "scripts/build_webkit.sh"
+      - "cerbero-patches/**"
       - "scripts/debian-packages.txt"
       - "scripts/versions.env"
 

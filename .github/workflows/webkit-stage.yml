@@ -83,8 +83,11 @@ jobs:
             run package
           fi
           INSIDE
+          (while sleep 10; do df --output=used -BM / | tail -1; done > disk.log) &
+          sampler=$!
           rc=0
           docker run --rm -v "$GITHUB_WORKSPACE:/w" -e STAGE -e DEADLINE debian:trixie bash /w/inside.sh || rc=$?
+          kill "$sampler"
           sudo chown -R "$(id -u):$(id -g)" work
           case $rc in
             0) echo "done=true" >> "$GITHUB_OUTPUT" ;;
@@ -97,6 +100,7 @@ jobs:
         run: |
           df -h /
           du -sh work/* 2>/dev/null || true
+          echo "Peak use of the whole disk: $(sort -n disk.log | tail -1)"
 
       - name: Save ccache
         if: always()
