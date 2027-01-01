@@ -56,7 +56,7 @@ prebuild() {
 build() {
     echo "== $JOBS jobs"
     grep '^Pkg.Revision = 29\.' "$ANDROID_NDK/source.properties"
-    for step in deps webkit package; do
+    for step in fetch deps webkit package; do
         echo "== WebKit: $step, $(date -u +%T)"
         scripts/build_webkit.sh "$step"
     done

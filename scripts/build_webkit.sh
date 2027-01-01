@@ -4,8 +4,10 @@
 # Builds WPE WebKit and its dependencies from source with Cerbero, for $ARCH:
 # arm64, which is the default, or x86_64, for the emulator.
 #
-# Usage: build_webkit.sh source|deps|webkit|package
+# Usage: build_webkit.sh source|fetch|deps|webkit|package
 #   source    only Cerbero itself, with our patches; the others do this too
+#   fetch     optional: every source the next steps need, trying again when a
+#             download fails
 #   deps      the NDK, the build tools and everything WebKit links with
 #   webkit    WebKit itself
 #   package   what is left, and the two archives bootstrap.py --packages takes
@@ -70,6 +72,9 @@ home_dir = "$WORK/cerbero-home"
 local_sources = "$WORK/sources"
 use_ccache = ${USE_CCACHE:-True}
 num_of_cpus = ${JOBS:-$(nproc)}
+# ftpmirror.gnu.org can send us to a mirror that is down, and GStreamer's mirror
+# does not have everything. Cerbero checks the sha256 wherever a file is from.
+extra_mirrors = ["https://ftp.gnu.org/gnu", "https://ftp.gnu.org/gnu/gettext"]
 CBC
     if [ -n "${ANDROID_NDK:-}" ]; then
         echo "toolchain_prefix = \"$ANDROID_NDK\"" >> "$WORK/local.cbc"
@@ -80,6 +85,17 @@ setup
 case "${1:-}" in
     source)
         exit
+        ;;
+    fetch)
+        for attempt in 1 2 3 4; do
+            if cerbero fetch-bootstrap --system no --toolchains no --build-tools yes &&
+                cerbero fetch-package --deps wpewebkit; then
+                break
+            fi
+            [ "$attempt" -lt 4 ] || exit 1
+            echo "A download failed; trying again"
+            sleep $((attempt * 30))
+        done
         ;;
     deps)
         toolchains=yes
@@ -96,7 +112,7 @@ case "${1:-}" in
         ls -l "$WORK/packages"
         ;;
     *)
-        echo "usage: $0 source|deps|webkit|package" >&2
+        echo "usage: $0 source|fetch|deps|webkit|package" >&2
         exit 2
         ;;
 esac
