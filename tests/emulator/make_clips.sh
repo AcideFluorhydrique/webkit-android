@@ -19,4 +19,7 @@ for codec in h264 hevc av1; do
     ff -i $codec-video.mp4 -i aac-audio.mp4 -c copy -movflags +faststart $codec.mp4
 done
 ff -i vp9-video.webm "${sound[@]}" -c:v copy -c:a libopus vp9.webm
+# Sound only, so that a clip that plays has been decoded.
+ff "${sound[@]}" -c:a ac3 ac3.mp4
+ff "${sound[@]}" -ar 48000 -ac 2 -c:a dca -strict -2 dts.mp4
 ls -l

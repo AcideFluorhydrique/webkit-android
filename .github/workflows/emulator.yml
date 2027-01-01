@@ -1,11 +1,18 @@
 name: Try in an emulator
 
 # 在 GitHub 的 runner 上用 Android 模擬器（x86_64、KVM）試瀏覽器：影片格式、MSE、全螢幕、分頁按鈕和實際網站。
-# WebKit 用 Igalia 預編譯的 x86_64 版。截圖、結果和 log 在 artifact 裡。
+# WebKit 用 Igalia 預編譯的 x86_64 版，或同一次執行裡自己編的版本。截圖、結果和 log 在 artifact 裡。
 # 模擬器沒有手機廠商的硬體解碼器，所以這裡能播不代表手機一定能播。
 
 on:
   workflow_dispatch:
+  # webkit-x86_64.yml 用它來試自己編的 WebKit
+  workflow_call:
+    inputs:
+      from_source:
+        description: "use the WebKit in this run's wpewebkit-x86_64 artifact"
+        type: boolean
+        default: false
   push:
     branches: [main, "test/**"]
     paths:
@@ -17,7 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # 被呼叫時 github.workflow 是呼叫者的名字，所以要有自己的前綴
+  group: emulator-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -42,6 +50,21 @@ jobs:
           path: _repo
           persist-credentials: false
 
+      - name: Download the WebKit we built
+        if: inputs.from_source
+        uses: actions/download-artifact@v7
+        with:
+          name: wpewebkit-x86_64
+          path: _packages
+
+      - name: Use the WebKit we built
+        if: inputs.from_source
+        run: |
+          ls -l _packages
+          action=.github/actions/setup-android-build/action.yml
+          sed -i 's|bootstrap.py -a "$ARCH"|& --packages _packages|' "$action"
+          grep -- '--packages _packages' "$action"
+
       - name: Set up the Android build
         uses: ./.github/actions/setup-android-build
         with:
@@ -54,6 +77,14 @@ jobs:
       # debug 版才會輸出 GStreamer 的 log
       - name: Build
         run: ./gradlew :tools:minibrowser:assembleDebug
+
+      # 預編譯的 WebKit 有 a52dec，我們的沒有，所以這也證明 APK 裡是自己編的
+      - name: Check that the APK has no GPL codecs
+        if: inputs.from_source
+        run: |
+          unzip -Z1 tools/minibrowser/build/outputs/apk/debug/*.apk '*.so' > libraries.txt
+          wc -l libraries.txt
+          ! grep -E 'a52|libdca|dtsdec|librtmp|gstrtmp\.so|x26[45]' libraries.txt
 
       - name: Make the clips
         run: |

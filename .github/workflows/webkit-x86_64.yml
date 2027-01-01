@@ -1,0 +1,53 @@
+name: Try WebKit from source in an emulator
+
+# 用和 arm64 相同的設定從原始碼編 x86_64 版的 WebKit，再放進 Android 模擬器試。
+# 只用來測試，不發佈。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+    paths:
+      - ".github/workflows/webkit-x86_64.yml"
+      - ".github/workflows/webkit-stage.yml"
+      - "scripts/build_webkit.sh"
+      - "scripts/debian-packages.txt"
+      - "scripts/versions.env"
+      - "cerbero-patches/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deps:
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: deps
+      arch: x86_64
+
+  webkit1:
+    needs: deps
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: webkit1
+      arch: x86_64
+
+  webkit2:
+    needs: webkit1
+    if: needs.webkit1.outputs.done == 'false'
+    uses: ./.github/workflows/webkit-stage.yml
+    with:
+      stage: webkit2
+      arch: x86_64
+
+  emulator:
+    needs: [webkit1, webkit2]
+    if: >-
+      !cancelled() && (needs.webkit1.outputs.done == 'true' || needs.webkit2.outputs.done == 'true')
+    uses: ./.github/workflows/emulator.yml
+    with:
+      from_source: true

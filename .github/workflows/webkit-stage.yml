@@ -7,6 +7,10 @@ on:
         description: "deps, or webkit1, webkit2..."
         type: string
         required: true
+      arch:
+        description: "arm64 or x86_64"
+        type: string
+        default: arm64
     outputs:
       done:
         description: "true when the stage finished its step, false when it ran out of time"
@@ -14,6 +18,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # arm64 沒有前綴，沿用原本的快取
+  CACHE: ccache-${{ inputs.arch != 'arm64' && format('{0}-', inputs.arch) || '' }}
 
 jobs:
   stage:
@@ -43,9 +51,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: work/ccache
-          key: ccache-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CACHE }}${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ inputs.stage == 'deps' && 'deps' || 'webkit' }}
+            ${{ env.CACHE }}${{ inputs.stage == 'deps' && 'deps' || 'webkit' }}
 
       - name: Download the dependencies
         if: inputs.stage != 'deps'
@@ -66,6 +74,7 @@ jobs:
         id: build
         env:
           STAGE: ${{ inputs.stage }}
+          ARCH: ${{ inputs.arch }}
         run: |
           cat > inside.sh <<'INSIDE'
           set -euo pipefail
@@ -75,7 +84,7 @@ jobs:
           useradd -m builder
           mkdir -p /w/work
           chown -R builder /w/work
-          run() { su builder -c "WORK=/w/work DEADLINE=$DEADLINE /w/repo/scripts/build_webkit.sh $1"; }
+          run() { su builder -c "WORK=/w/work DEADLINE=$DEADLINE ARCH=$ARCH /w/repo/scripts/build_webkit.sh $1"; }
           if [ "$STAGE" = deps ]; then
             run deps
           else
@@ -86,7 +95,7 @@ jobs:
           (while sleep 10; do df --output=used -BM / | tail -1; done > disk.log) &
           sampler=$!
           rc=0
-          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e STAGE -e DEADLINE debian:trixie bash /w/inside.sh || rc=$?
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e STAGE -e ARCH -e DEADLINE debian:trixie bash /w/inside.sh || rc=$?
           kill "$sampler"
           sudo chown -R "$(id -u):$(id -g)" work
           case $rc in
@@ -107,7 +116,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: work/ccache
-          key: ccache-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.CACHE }}${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the logs
         if: failure()
@@ -121,7 +130,7 @@ jobs:
       - name: Pack the dependencies
         if: inputs.stage == 'deps' && steps.build.outputs.done == 'true'
         run: |
-          rm -rf work/cerbero-home/sources/android_arm64
+          rm -rf work/cerbero-home/sources/android_${{ inputs.arch }}
           mkdir -p pkg
           tar -cpf - -C work --exclude=./ccache . | zstd -T0 -3 | split -b 1900M -d - pkg/work.tar.zst.
           ls -lh pkg
@@ -143,7 +152,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.stage != 'deps' && steps.build.outputs.done == 'true'
         with:
-          name: wpewebkit-arm64
+          name: wpewebkit-${{ inputs.arch }}
           path: work/packages/*.tar.xz
           compression-level: 0
           if-no-files-found: error

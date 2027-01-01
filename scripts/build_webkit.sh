@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Builds WPE WebKit and its dependencies for arm64 from source with Cerbero.
+# Builds WPE WebKit and its dependencies from source with Cerbero, for $ARCH:
+# arm64, which is the default, or x86_64, for the emulator.
 #
 # Usage: build_webkit.sh deps|webkit|package
 #   deps      the NDK, the build tools and everything WebKit links with
@@ -27,6 +28,10 @@ export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-6G}
 export CCACHE_COMPILERCHECK=content
 
 cerbero_dir=$WORK/cerbero
+case "${ARCH:=arm64}" in
+    arm64 | x86_64) config=config/cross-android-${ARCH/_/-}.cbc ;;
+    *) echo "unknown ARCH $ARCH" >&2; exit 2 ;;
+esac
 
 cerbero() {
     local rc=0 limit=0
@@ -35,7 +40,7 @@ cerbero() {
         [ "$limit" -gt 0 ] || exit 75
     fi
     (cd "$cerbero_dir" && timeout --signal=INT --kill-after=60 "$limit" \
-        ./cerbero-uninstalled -t -c "$WORK/local.cbc" -c config/cross-android-arm64.cbc "$@") || rc=$?
+        ./cerbero-uninstalled -t -c "$WORK/local.cbc" -c "$config" "$@") || rc=$?
     # 124: timeout stopped it, 137: it had to be killed.
     if [ "$rc" = 124 ] || { [ "$rc" = 137 ] && [ -n "${DEADLINE:-}" ] && [ "$(date +%s)" -ge "$DEADLINE" ]; }; then
         echo "stopped at the deadline"

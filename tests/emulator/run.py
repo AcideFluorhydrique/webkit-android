@@ -18,6 +18,7 @@ from pathlib import Path
 ACTIVITY = "org.wpewebkit.tools.minibrowser.MainActivity"
 PORT = 8000
 CLIPS = ["h264", "hevc", "av1", "vp9"]
+SOUNDS = ["ac3", "dts"]
 REQUIRED = ["file.h264", "mse.h264"]
 GST_DEBUG = "*:WARNING,webkitmse:INFO,webkitmediaplayer:INFO,webkitregistryscanner:DEBUG"
 
@@ -102,6 +103,8 @@ def main():
         test(f"file.{clip}")
         test(f"mse.{clip}")
     test("mse.h264.muted")
+    for clip in SOUNDS:
+        test(f"file.{clip}")
 
     for name in ["fullscreen.h264.muted", "cover.h264.muted"]:
         test(name)
@@ -140,12 +143,12 @@ def main():
     (args.out / "results.json").write_text(json.dumps(results, indent=2))
     lines = ["| Test | Played | Size | Frames (dropped) | Error |", "|---|---:|---|---:|---|"]
     played = {}
-    for name in [f"{kind}.{clip}" for clip in CLIPS for kind in ("file", "mse")] + ["mse.h264.muted"]:
+    for name in [f"{kind}.{clip}" for clip in CLIPS for kind in ("file", "mse")] + ["mse.h264.muted"] + [f"file.{clip}" for clip in SOUNDS]:
         result = results.get(name)
         if not result:
             lines.append(f"| {name} | no answer | | | |")
             continue
-        played[name] = result["time"] > 3 and result["size"][0] > 0
+        played[name] = result["time"] > 3 and (result["size"][0] > 0 or name.split(".")[1] in SOUNDS)
         lines.append(f"| {name} | {result['time']:.1f} s | {result['size'][0]}x{result['size'][1]} "
                      f"| {result['frames']} ({result['dropped']}) | {result['error'] or ''} |")
     first = next(iter(results.values()), None)

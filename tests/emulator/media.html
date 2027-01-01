@@ -18,7 +18,7 @@ const [kind, clip, muted] = id.split(".");
 const types = {
   h264: 'video/mp4; codecs="avc1.64001e"', hevc: 'video/mp4; codecs="hev1.1.6.L63.90"',
   av1: 'video/mp4; codecs="av01.0.01M.08"', vp9: 'video/webm; codecs="vp9"',
-  aac: 'audio/mp4; codecs="mp4a.40.2"',
+  aac: 'audio/mp4; codecs="mp4a.40.2"', ac3: 'audio/mp4; codecs="ac-3"', dts: 'audio/mp4; codecs="dtsc"',
 };
 const video = document.querySelector("video");
 const log = [];
