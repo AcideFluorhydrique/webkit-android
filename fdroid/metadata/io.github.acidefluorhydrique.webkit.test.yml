@@ -14,7 +14,7 @@ Repo: https://github.com/AcideFluorhydrique/webkit-android.git
 Builds:
   - versionName: 0.1.0
     versionCode: 1
-    commit: 4d562590cfabe2c4a0db26ce67794d94473e39e4
+    commit: 549b3dd52ae189a3c4a2df1b7e7dadd046323ef6
     timeout: 36000
     sudo:
       - apt-get update
