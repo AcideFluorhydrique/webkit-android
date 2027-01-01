@@ -1,3 +1,8 @@
+# fdroid/build.sh
+/wpe-android/
+/work/
+/fdroid-out/
+
 # Gradle files
 .gradle/
 build/

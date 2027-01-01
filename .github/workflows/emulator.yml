@@ -13,6 +13,10 @@ on:
         description: "use the WebKit in this run's wpewebkit-x86_64 artifact"
         type: boolean
         default: false
+      apk_artifact:
+        description: "try the APK in this artifact of this run instead of building one"
+        type: string
+        default: ""
   push:
     branches: [main, "test/**"]
     paths:
@@ -66,23 +70,36 @@ jobs:
           grep -- '--packages _packages' "$action"
 
       - name: Set up the Android build
+        if: ${{ !inputs.apk_artifact }}
         uses: ./.github/actions/setup-android-build
         with:
           arch: x86_64
           free_disk_space: true
 
       - name: Apply our changes
+        if: ${{ !inputs.apk_artifact }}
         run: python3 _repo/scripts/prepare.py . --abi x86_64
 
       # debug 版才會輸出 GStreamer 的 log
       - name: Build
-        run: ./gradlew :tools:minibrowser:assembleDebug
+        if: ${{ !inputs.apk_artifact }}
+        run: |
+          ./gradlew :tools:minibrowser:assembleDebug
+          mkdir _apk
+          cp tools/minibrowser/build/outputs/apk/debug/*.apk _apk/
+
+      - name: Download the APK
+        if: inputs.apk_artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.apk_artifact }}
+          path: _apk
 
       # 預編譯的 WebKit 有 a52dec，我們的沒有，所以這也證明 APK 裡是自己編的
       - name: Check that the APK has no GPL codecs
-        if: inputs.from_source
+        if: inputs.from_source || inputs.apk_artifact
         run: |
-          unzip -Z1 tools/minibrowser/build/outputs/apk/debug/*.apk '*.so' > libraries.txt
+          unzip -Z1 _apk/*.apk '*.so' > libraries.txt
           wc -l libraries.txt
           ! grep -E 'a52|libdca|dtsdec|librtmp|gstrtmp\.so|x26[45]' libraries.txt
 
@@ -112,7 +129,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -feature -GLAsyncSwap -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 _repo/tests/emulator/run.py tools/minibrowser/build/outputs/apk/debug/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site dashjs=https://reference.dashif.org/dash.js/latest/samples/getting-started/auto-load-single-video.html --site "youtube=https://m.youtube.com/watch?v=dQw4w9WgXcQ" --site rumble=https://rumble.com/videos
+          script: python3 _repo/tests/emulator/run.py _apk/*.apk clips out --package io.github.acidefluorhydrique.webkit.test --site dashjs=https://reference.dashif.org/dash.js/latest/samples/getting-started/auto-load-single-video.html --site "youtube=https://m.youtube.com/watch?v=dQw4w9WgXcQ" --site rumble=https://rumble.com/videos
 
       - name: Summary
         if: always()

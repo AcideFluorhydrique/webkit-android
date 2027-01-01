@@ -28,4 +28,4 @@ No Rust: Cerbero turns it on for Linux targets, but not for Android.
 
 ## License
 
-Not a scanner matter. The APK has a52dec and libdca, which are GPL-2.0-or-later, and OpenSSL 3, which is Apache-2.0. Together that makes the APK as a whole GPL-3.0-or-later. F-Droid accepts that. Leaving the two out (AC-3 and DTS sound) is an option, but their recipes are also dependencies of the GStreamer plugin recipes, so those need a change too.
+Not a scanner matter. Upstream's packages have a52dec and libdca, which are GPL-2.0-or-later. Together with OpenSSL 3, which is Apache-2.0, they would make the APK as a whole GPL-3.0-or-later. F-Droid accepts that, but we build without them: [`0001-no-gpl-codecs-and-librtmp.patch`](../cerbero-patches/0001-no-gpl-codecs-and-librtmp.patch). What that changes is in [the baseline report](baseline-2.55.2.4.md#without-the-gpl-codecs-and-librtmp).

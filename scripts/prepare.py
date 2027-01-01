@@ -29,6 +29,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="wpe-android checkout")
     parser.add_argument("--version-code", type=int, default=1)
+    parser.add_argument("--version-name", help="upstream's unless given")
+    parser.add_argument("--fdroid", action="store_true",
+                        help="leave the APK unsigned, and build with JDK 21, as Debian trixie has no 17")
     parser.add_argument("--abi", choices=["arm64-v8a", "x86_64"], default="arm64-v8a")
     args = parser.parse_args()
 
@@ -44,6 +47,13 @@ def main():
                  f'    defaultConfig {{\n        applicationId = "{APP_ID}"\n')
     replace_once(gradle, "versionCode = libs.versions.app.version.code.get().toInteger()",
                  f"versionCode = {args.version_code}")
+    if args.version_name:
+        replace_once(gradle, "versionName = libs.versions.app.version.name.get()",
+                     f'versionName = "{args.version_name}"')
+    if args.fdroid:
+        replace_once(gradle, "            signingConfig signingConfigs.debug\n", "")
+        for name in ("wpeview", "tools/minibrowser", "tools/mediaplayer", "tools/webdriver"):
+            replace_once(args.source / name / "build.gradle", "JavaLanguageVersion.of(17)", "JavaLanguageVersion.of(21)")
     replace_once(gradle, 'include "arm64-v8a", "x86_64"', f'include "{args.abi}"')
     replace_once(app / "src/main/res/values/strings.xml",
                  '<string name="app_name">MiniBrowser</string>',

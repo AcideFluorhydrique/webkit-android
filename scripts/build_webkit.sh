@@ -4,7 +4,8 @@
 # Builds WPE WebKit and its dependencies from source with Cerbero, for $ARCH:
 # arm64, which is the default, or x86_64, for the emulator.
 #
-# Usage: build_webkit.sh deps|webkit|package
+# Usage: build_webkit.sh source|deps|webkit|package
+#   source    only Cerbero itself, with our patches; the others do this too
 #   deps      the NDK, the build tools and everything WebKit links with
 #   webkit    WebKit itself
 #   package   what is left, and the two archives bootstrap.py --packages takes
@@ -12,6 +13,9 @@
 # Run them in this order, as a normal user on Debian trixie with the packages
 # in debian-packages.txt. Everything goes under $WORK; keep its path the same
 # between the steps, as Cerbero's prefix has it built in.
+#
+# ANDROID_NDK, if set, is an NDK r29 to use instead of letting Cerbero download it.
+# USE_CCACHE=False builds without ccache.
 #
 # DEADLINE (seconds since the epoch) stops a step in time: it then exits with
 # 75, and running it again continues from what ccache has.
@@ -64,15 +68,23 @@ setup() {
     cat > "$WORK/local.cbc" <<CBC
 home_dir = "$WORK/cerbero-home"
 local_sources = "$WORK/sources"
-use_ccache = True
-num_of_cpus = $(nproc)
+use_ccache = ${USE_CCACHE:-True}
+num_of_cpus = ${JOBS:-$(nproc)}
 CBC
+    if [ -n "${ANDROID_NDK:-}" ]; then
+        echo "toolchain_prefix = \"$ANDROID_NDK\"" >> "$WORK/local.cbc"
+    fi
 }
 
 setup
 case "${1:-}" in
+    source)
+        exit
+        ;;
     deps)
-        cerbero bootstrap -y --system no --toolchains yes --build-tools yes
+        toolchains=yes
+        [ -z "${ANDROID_NDK:-}" ] || toolchains=no
+        cerbero bootstrap -y --system no --toolchains "$toolchains" --build-tools yes
         cerbero build-deps wpewebkit
         ;;
     webkit)
@@ -84,8 +96,8 @@ case "${1:-}" in
         ls -l "$WORK/packages"
         ;;
     *)
-        echo "usage: $0 deps|webkit|package" >&2
+        echo "usage: $0 source|deps|webkit|package" >&2
         exit 2
         ;;
 esac
-ccache --show-stats || true
+[ "${USE_CCACHE:-True}" != True ] || ccache --show-stats || true

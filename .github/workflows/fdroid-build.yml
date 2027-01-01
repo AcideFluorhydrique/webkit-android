@@ -1,0 +1,168 @@
+name: fdroid build
+
+# 用 F-Droid 真正的工具跑 fdroid/metadata 裡的配方：官方的 buildserver 映像，步驟跟 fdroiddata 的
+# 「fdroid build」CI job 一樣（sudo:、scanner、prebuild、build）。從頭編，不用 ccache。
+# arm64 是配方本身；x86_64 是同一份配方只換架構，拿來在模擬器裡試。
+# F-Droid 的 APK 沒有簽名，所以最後用臨時的金鑰簽一份，才能安裝。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+    paths:
+      - ".github/workflows/fdroid-build.yml"
+      - "fdroid/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APPID: io.github.acidefluorhydrique.webkit.test
+  IMAGE: registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
+  # fdroiddata 的 .gitlab-ci.yml 裡固定的版本
+  FDROIDSERVER_COMMIT: a35fdfddd9c66823987a410566a6101186e39c84
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af > /dev/null || true
+          df -h /
+
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
+
+      - name: fdroiddata with this recipe
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p fdroiddata/metadata fdroiddata/srclibs fdroiddata/config out
+          sed -E "s/^(    commit:) .*/\1 $GITHUB_SHA/; /^    (output|prebuild|build):|^      - ANDROID_NDK/s/arm64/$ARCH/" \
+            "repo/fdroid/metadata/$APPID.yml" > "fdroiddata/metadata/$APPID.yml"
+          grep -nE "commit:|$ARCH" "fdroiddata/metadata/$APPID.yml"
+          curl -fsS --retry 3 https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml |
+            sed "/icon:/d" > fdroiddata/config/categories.yml
+          echo "BUILD=$APPID:$(sed -n 's/^versionCode=//p' repo/fdroid/release.txt)" >> "$GITHUB_ENV"
+
+      - name: fdroid build --on-server
+        run: |
+          cat > inside.sh <<'INSIDE'
+          set -euo pipefail
+          export CI_PROJECT_DIR=/w/fdroiddata
+          cd "$CI_PROJECT_DIR"
+          chown -R "$(whoami)" .
+          mkdir -p build
+          apt-get update -q
+          apt-get -y -q dist-upgrade
+          test -n "${fdroidserver:-}" || source /etc/profile.d/bsenv.sh
+          sdkmanager "platform-tools" "build-tools;31.0.0"
+          rm -rf "$fdroidserver"
+          git clone -q --shallow-since=2026-07-13 https://gitlab.com/fdroid/fdroidserver.git "$fdroidserver"
+          git -C "$fdroidserver" checkout -q -B master "$FDROIDSERVER_COMMIT"
+          export PATH="$fdroidserver:$PATH"
+          export PYTHONPATH="$fdroidserver:$fdroidserver/examples"
+          export PYTHONUNBUFFERED=true serverwebroot=/tmp
+          git -C "$home_vagrant/gradlew-fdroid" pull || true
+
+          echo "::group::fdroid lint and rewritemeta"
+          cp "metadata/$APPID.yml" /tmp/before.yml
+          fdroid lint -v "$APPID" || echo "::warning::fdroid lint has complaints"
+          fdroid rewritemeta "$APPID" || true
+          diff /tmp/before.yml "metadata/$APPID.yml" || echo "::warning::fdroid rewritemeta would format the recipe differently"
+          cp /tmp/before.yml "metadata/$APPID.yml"
+          echo "::endgroup::"
+
+          for d in logs tmp unsigned $home_vagrant/.android $home_vagrant/.gradle $home_vagrant/metadata; do
+            mkdir -p "$d"
+            chown -R vagrant "$d"
+          done
+          ln -s "$CI_PROJECT_DIR/tmp" "$home_vagrant/tmp"
+          ln -s "$CI_PROJECT_DIR/srclibs" "$home_vagrant/srclibs"
+          ln -s "$CI_PROJECT_DIR/unsigned" "$home_vagrant/unsigned" || true
+          export GRADLE_USER_HOME=$home_vagrant/.gradle
+          apt-get install -y -q sudo openjdk-21-jdk-headless
+          update-alternatives --set java /usr/lib/jvm/java-21-openjdk-amd64/bin/java
+          fdroid="sudo --preserve-env --user vagrant
+            env PATH=$fdroidserver:$(sudo --user vagrant -i printenv PATH)
+            env PYTHONPATH=$fdroidserver:$fdroidserver/examples
+            env PYTHONUNBUFFERED=true
+            env TERM=${TERM:-dumb}
+            env HOME=$home_vagrant
+            fdroid"
+          cp -R build "$home_vagrant/build"
+          cp "metadata/$APPID.yml" "$home_vagrant/metadata/"
+          chown -R vagrant "$home_vagrant" "$CI_PROJECT_DIR"
+          cd "$home_vagrant"
+          $fdroid fetchsrclibs "$BUILD" --verbose
+          rc=0
+          (unset CI; $fdroid build --verbose --test --refresh-scanner --on-server --no-tarball "$BUILD") || rc=$?
+          src=$home_vagrant/build/$APPID
+          mkdir -p /w/out/logs
+          cp -v tmp/"$APPID"_*.apk unsigned/"$APPID"_*.apk /w/out/ 2>/dev/null || true
+          [ "$rc" = 0 ] || cp -r "$src"/work/cerbero-home/logs/. /w/out/logs/ 2>/dev/null || true
+          exit "$rc"
+          INSIDE
+          (while sleep 10; do df --output=used -BM / | tail -1; done > disk.log) &
+          sampler=$!
+          rc=0
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e APPID -e BUILD -e FDROIDSERVER_COMMIT \
+            --entrypoint /bin/bash "$IMAGE" /w/inside.sh > out/fdroid-build.log 2>&1 || rc=$?
+          kill "$sampler"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+          grep -nE "^== |Scanner found|[Ff]ound .* at |lint|rewritemeta|successfully built|^::(warning|error)" out/fdroid-build.log | cut -c1-300 | head -100 || true
+          echo "Peak use of the whole disk: $(sort -n disk.log | tail -1)"
+          [ "$rc" = 0 ] || tail -150 out/fdroid-build.log
+          ls -l out
+          exit "$rc"
+
+      - name: Check, and sign a copy to try
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          apk=$(ls out/"$APPID"_*.apk | head -1)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt2" dump badging "$apk" | grep -E "^package|native-code|sdkVersion|targetSdk"
+          if "$tools/apksigner" verify "$apk" > /dev/null 2>&1; then
+            echo "::error::the APK is signed; F-Droid needs it unsigned"
+            exit 1
+          fi
+          python3 repo/scripts/apk_report.py "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir signed
+          keytool -genkeypair -keystore test.jks -storepass android -alias test -keyalg RSA -validity 10000 -dname "CN=Test"
+          "$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out "signed/webkit-fdroid-$ARCH-test.apk" "$apk"
+          rm -f signed/*.idsig
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fdroid-build-${{ matrix.arch }}
+          path: out/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webkit-fdroid-${{ matrix.arch }}-test
+          path: signed/*.apk
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    uses: ./.github/workflows/emulator.yml
+    with:
+      apk_artifact: webkit-fdroid-x86_64-test

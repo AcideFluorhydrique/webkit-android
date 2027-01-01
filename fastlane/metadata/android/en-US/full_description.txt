@@ -1,0 +1,7 @@
+A small web browser that uses WebKit instead of Chromium or Firefox's engine. It is built on <a href="https://github.com/Igalia/wpe-android">WPE Android</a> by Igalia, and WebKit and all its libraries are compiled from source.
+
+It is an experiment: it has tabs and downloads, but no bookmarks or history yet.
+
+Unofficial: not affiliated with Apple, the WebKit project or Igalia.
+
+Needs Android 12 or later.

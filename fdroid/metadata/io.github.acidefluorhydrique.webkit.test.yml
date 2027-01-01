@@ -1,0 +1,61 @@
+Categories:
+  - Browser
+  - Internet
+License: LGPL-2.1-or-later
+AuthorName: AcideFluorhydrique
+SourceCode: https://github.com/AcideFluorhydrique/webkit-android
+IssueTracker: https://github.com/AcideFluorhydrique/webkit-android/issues
+
+AutoName: WebKit Test
+
+RepoType: git
+Repo: https://github.com/AcideFluorhydrique/webkit-android.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: 0000000000000000000000000000000000000000
+    timeout: 36000
+    sudo:
+      - apt-get update
+      - apt-get install -y autoconf automake autopoint bison build-essential cmake
+        curl file flex gettext gperf libssl-dev libtool nasm ninja-build perl pkg-config
+        python3-dev python3-distro python3-setuptools python3-venv ruby unifdef unzip
+        xz-utils openjdk-21-jdk-headless
+    output: fdroid-out/webkit-arm64-unsigned.apk
+    prebuild:
+      - sdkmanager 'cmake;3.31.1' 'platforms;android-35' 'build-tools;35.0.0'
+      - ANDROID_NDK=$$NDK$$ fdroid/build.sh prebuild arm64
+    build: ANDROID_NDK=$$NDK$$ fdroid/build.sh build arm64
+    ndk: 29.0.14206865
+
+MaintainerNotes: |-
+  WebKit for Android, on Igalia's WPE Android. Everything is done by
+  fdroid/build.sh in the Repo; its GitHub Actions run this recipe with
+  fdroid build in the buildserver image.
+
+  prebuild: wpe-android and wpe-android-cerbero at the commits pinned in
+  scripts/versions.env, with the patches in patches/ and cerbero-patches/.
+
+  build: Cerbero compiles WebKit and its dependencies (GStreamer, FFmpeg,
+  OpenSSL, ICU...) with the NDK from ndk:. It downloads their source
+  tarballs here, as VLC's contribs do, and checks the sha256 in its recipes;
+  WebKit itself is a git commit. Its build tools' Python packages come from
+  PyPI. Then Gradle builds the APK. About 2 hours on 4 cores.
+
+  The scanner does not see those tarballs. reports/fdroid-scan-*.md in the
+  Repo has its result over all of them, unpacked: none of the findings is a
+  prebuilt library that goes into the APK.
+
+  Two native libraries in the APK are not compiled here: libc++_shared, from
+  the NDK, and the OpenXR loader, which WebKit links with: it is Khronos' AAR
+  from Maven Central, Apache-2.0.
+
+  a52dec, libdca, x264 and x265 (GPL) are left out, so that the APK is not
+  under the GPL as a whole.
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: fdroid/release.txt|versionCode=(\d+)|.|versionName=(\S+)
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1
